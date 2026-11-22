@@ -1,0 +1,22 @@
+
+# macOS
+.DS_Store
+
+# IntelliJ IDEA
+.idea/
+**/.idea/
+*.iml
+
+# Maven
+target/
+**/target/
+
+# Java
+*.class
+
+# Logs
+*.log
+
+# Environment files
+.env
+.env.*
