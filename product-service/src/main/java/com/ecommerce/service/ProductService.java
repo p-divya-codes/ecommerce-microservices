@@ -74,20 +74,25 @@ public class ProductService {
     @Transactional
     public Product updateStock(Long id, Integer quantity) {
 
+        if (quantity == null || quantity <= 0) {
+            throw new IllegalArgumentException("Stock update quantity must be greater than zero");
+        }
+
+        int updatedRows = productRepository.decreaseStockIfAvailable(id, quantity);
+
+        if (updatedRows == 1) {
+            return productRepository.findById(id)
+                    .orElseThrow(() -> new ProductNotFoundException("Product not found with id: " + id));
+        }
+
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new ProductNotFoundException(
                         "Product not found with id: " + id
                 ));
 
-        if (product.getStockQuantity() < quantity) {
-            throw new InsufficientStockException(
-                    "Insufficient stock for product: " + product.getName()
-            );
-        }
-
-        product.setStockQuantity(product.getStockQuantity() - quantity);
-
-        return productRepository.save(product);
+        throw new InsufficientStockException(
+                "Insufficient stock for product: " + product.getName()
+        );
     }
 
     @Transactional

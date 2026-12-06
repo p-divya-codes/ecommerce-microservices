@@ -2,7 +2,6 @@
 package com.ecommerce.config;
 
 import com.ecommerce.exception.ProductNotFoundException;
-import feign.Response;
 import feign.codec.ErrorDecoder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
