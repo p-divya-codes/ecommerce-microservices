@@ -64,4 +64,20 @@ public class GlobalExceptionHandler {
                 .body(unauthorizedOrderAccessException.getMessage());
     }
 
+    @ExceptionHandler(CartNotFoundException.class)
+    public ResponseEntity<String> handleCartNotFoundException
+            (CartNotFoundException cartNotFoundException){
+
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(cartNotFoundException.getMessage());
+    }
+
+    @ExceptionHandler(UserNotFoundException.class)
+    public ResponseEntity<String> handleUserNotFoundException
+            (UserNotFoundException userNotFoundException){
+
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(userNotFoundException.getMessage());
+    }
+
 }

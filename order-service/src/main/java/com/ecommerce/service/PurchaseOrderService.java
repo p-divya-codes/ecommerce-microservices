@@ -7,11 +7,12 @@ import com.ecommerce.dto.*;
 import com.ecommerce.entity.OrderItem;
 import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.PurchaseOrder;
+import com.ecommerce.event.OrderCreatedEvent;
 import com.ecommerce.exception.*;
-import com.ecommerce.repository.OrderItemRepository;
 import com.ecommerce.repository.PurchaseOrderRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -26,44 +27,72 @@ public class PurchaseOrderService {
 
     private final PurchaseOrderRepository purchaseOrderRepository;
 
-    private final OrderItemRepository orderItemRepository;
-
     private final UserClient userClient;
 
     private final CartClient cartClient;
 
     private final ProductClient productClient;
 
+    private final ApplicationEventPublisher eventPublisher;
+
     @Transactional
     public PurchaseOrderResponse createOrder(String loggedInEmail, String token) {
 
+        // 1. Get user details
         UserLookupResponse user = userClient.getUserByEmail(loggedInEmail);
 
+        // 2. Get cart items
         CartLookupResponse cart = cartClient.getCartItems(token);
 
+        // 3. Check whether cart is empty
         if (cart.getItems() == null || cart.getItems().isEmpty()) {
-            throw new CartEmptyException("Cannot create an order with an empty cart");
+            throw new CartEmptyException(
+                    "Cannot create an order with an empty cart"
+            );
         }
 
         BigDecimal totalAmount = BigDecimal.ZERO;
+
         List<OrderItem> orderItems = new ArrayList<>();
 
-        for(CartItemLookupResponse cartItem : cart.getItems()) {
+        // Store product details for later use
+        List<ProductLookupResponse> products = new ArrayList<>();
 
-            ProductLookupResponse product = productClient.getProductById(cartItem.getProductId());
+        // 4. First loop: Validate stock for ALL products
+        for (CartItemLookupResponse cartItem : cart.getItems()) {
+
+            ProductLookupResponse product =
+                    productClient.getProductById(cartItem.getProductId());
 
             if (product.getStockQuantity() < cartItem.getQuantity()) {
-                throw new InsufficientStockException("Insufficient stock for product: " + product.getName());
+                throw new InsufficientStockException(
+                        "Insufficient stock for product: " + product.getName()
+                );
             }
 
-            productClient.updateStock(product.getId(), cartItem.getQuantity());
+            products.add(product);
+        }
 
+        // 5. Second loop: Deduct stock and prepare order items
+        for (int i = 0; i < cart.getItems().size(); i++) {
+
+            CartItemLookupResponse cartItem = cart.getItems().get(i);
+
+            ProductLookupResponse product = products.get(i);
+
+            // Deduct product stock
+            productClient.updateStock(
+                    product.getId(),
+                    cartItem.getQuantity()
+            );
+
+            // Calculate subtotal
             BigDecimal subtotal = product.getPrice()
                     .multiply(BigDecimal.valueOf(cartItem.getQuantity()));
 
             totalAmount = totalAmount.add(subtotal);
 
-
+            // Create order item
             OrderItem orderItem = OrderItem.builder()
                     .productId(product.getId())
                     .productName(product.getName())
@@ -75,7 +104,7 @@ public class PurchaseOrderService {
             orderItems.add(orderItem);
         }
 
-        // 5. Create purchase order
+        // 6. Create purchase order
         PurchaseOrder purchaseOrder = PurchaseOrder.builder()
                 .userId(user.getId())
                 .totalAmount(totalAmount)
@@ -83,17 +112,28 @@ public class PurchaseOrderService {
                 .orderItems(orderItems)
                 .build();
 
-        // Set parent order in each order item
+        // 7. Set parent order in each order item
         orderItems.forEach(item -> item.setOrder(purchaseOrder));
 
-        // 6. Save order (cascade saves its items)
+        // 8. Save order (cascade saves its items)
         PurchaseOrder savedOrder =
                 purchaseOrderRepository.save(purchaseOrder);
 
+        // 9. Clear cart
         cartClient.clearCart(token);
 
-        return mapToResponse(savedOrder);
+        eventPublisher.publishEvent(
+                new OrderCreatedEvent(
+                        savedOrder.getId(),
+                        savedOrder.getUserId(),
+                        loggedInEmail,
+                        savedOrder.getTotalAmount(),
+                        savedOrder.getStatus().name()
+                )
+        );
 
+        // 10. Return order response
+        return mapToResponse(savedOrder);
     }
 
     public PurchaseOrderResponse getOrderById(Long orderId, String loggedInEmail) {

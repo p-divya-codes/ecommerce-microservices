@@ -10,8 +10,6 @@ import java.util.Optional;
 
 public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder,Long>
 {
-    List<PurchaseOrder> findByUserId(Long userId);
-
     Page<PurchaseOrder> findByUserId(Long userId, Pageable pageable);
 
     Optional<PurchaseOrder> findByIdAndUserId(Long id, Long userId);
